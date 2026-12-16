@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+// Cudy-WR1300S-128MB-NAND.patch. scripts/wr1300s.sh supplies the base
+// symbols and removes the NOR and properties that overlays cannot delete.
+/dts-v1/;
+/plugin/;
+
+&{/} {
+	compatible = "cudy,wr1300s-128mb-nand", "mediatek,mt7621-soc";
+	model = "Cudy WR1300S 128MB NAND";
+};
+
+&{/keys/reset} { gpios = <&gpio 10 1>; };
+&{/keys/wps} { gpios = <&gpio 12 1>; };
+&{/regulator-vbus} {
+	gpios = <&gpio 7 0>;
+	enable-active-high;
+};
+
+&{/leds} {
+	sys {
+		label = "blue:status";
+		gpios = <&gpio 18 0>;
+		default-state = "on";
+	};
+
+	internet {
+		label = "blue:wan-online";
+		gpios = <&gpio 13 1>;
+	};
+
+	fault {
+		label = "red:fault";
+		gpios = <&gpio 15 1>;
+	};
+
+	wan {
+		label = "blue:wan";
+		gpios = <&gpio 16 1>;
+	};
+
+	lan {
+		label = "blue:lan";
+		gpios = <&gpio 4 1>;
+	};
+
+	wlan2g {
+		label = "blue:wlan-2ghz";
+		gpios = <&gpio 3 1>;
+		linux,default-trigger = "phy0tpt";
+	};
+
+	wlan5g {
+		label = "blue:wlan-5ghz";
+		gpios = <&gpio 8 1>;
+		linux,default-trigger = "phy1tpt";
+	};
+};
+
+&{/pinctrl/pinctrl0/gpio} {
+	groups = "i2c", "jtag", "uart2", "uart3", "wdt";
+};
+
+&{/palmbus@1e000000/spi@b00} { status = "disabled"; };
+
+&{/nand@1e003000} {
+	status = "okay";
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		partition@0 {
+			label = "u-boot";
+			reg = <0x0 0x100000>;
+			read-only;
+		};
+
+		partition@100000 {
+			label = "factory";
+			reg = <0x100000 0x80000>;
+			read-only;
+
+			nvmem-layout {
+				compatible = "fixed-layout";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				eeprom_factory_0: eeprom@0 {
+					reg = <0x0 0x400>;
+				};
+
+				eeprom_factory_8000: eeprom@8000 {
+					reg = <0x8000 0x4da8>;
+				};
+			};
+		};
+
+		partition@180000 {
+			label = "bdinfo";
+			reg = <0x180000 0x80000>;
+			read-only;
+
+			nvmem-layout {
+				compatible = "fixed-layout";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				macaddr_bdinfo_de00: macaddr@de00 {
+					compatible = "mac-base";
+					reg = <0xde00 0x6>;
+					#nvmem-cell-cells = <1>;
+				};
+			};
+		};
+
+		partition@200000 {
+			label = "kernel";
+			reg = <0x200000 0x600000>;
+		};
+
+		partition@800000 {
+			label = "ubi";
+			reg = <0x800000 0x7800000>;
+		};
+	};
+};
+
+&{/ethernet@1e100000/mac@0} {
+	nvmem-cells = <&macaddr_bdinfo_de00 0>;
+};
+
+&{/ethernet@1e100000/mac@1} {
+	phy-handle = <&ethphy0>;
+	nvmem-cells = <&macaddr_bdinfo_de00 1>;
+};
+
+&{/ethernet@1e100000/mdio-bus/switch@1f/mdio/ethernet-phy@4} {
+	interrupts = <4>;
+};
+
+&{/ethernet@1e100000/mdio-bus/switch@1f/ports} {
+	port@0 { status = "disabled"; label = "lan0"; };
+	port@1 { label = "lan1"; };
+	port@2 { label = "lan2"; };
+	port@3 { label = "lan3"; };
+	port@4 { status = "okay"; label = "lan4"; };
+};
+
+&{/pcie@1e140000/pcie@0,0/wifi@0,0} {
+	nvmem-cells = <&eeprom_factory_0>, <&macaddr_bdinfo_de00 0>;
+};
+
+&{/pcie@1e140000/pcie@1,0/wifi@0,0} {
+	nvmem-cells = <&eeprom_factory_8000>, <&macaddr_bdinfo_de00 2>;
+};

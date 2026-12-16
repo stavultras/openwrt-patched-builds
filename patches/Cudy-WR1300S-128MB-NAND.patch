@@ -1,0 +1,308 @@
+Subject: [PATCH] ramips: adapt WR1300 v3 to WR1300S with 128 MB NAND
+
+diff --git a/target/linux/ramips/dts/mt7621_cudy_wr1300-v3.dts b/target/linux/ramips/dts/mt7621_cudy_wr1300-v3.dts
+--- a/target/linux/ramips/dts/mt7621_cudy_wr1300-v3.dts
++++ b/target/linux/ramips/dts/mt7621_cudy_wr1300-v3.dts
+@@ -3,8 +3,8 @@
+ #include "mt7621_cudy_wr1300-v2v3.dtsi"
+ 
+ / {
+-	compatible = "cudy,wr1300-v3", "mediatek,mt7621-soc";
+-	model = "Cudy WR1300 v3";
++	compatible = "cudy,wr1300s-128mb-nand", "mediatek,mt7621-soc";
++	model = "Cudy WR1300S 128MB NAND";
+ };
+ 
+ &pcie0 {
+@@ -14,11 +14,6 @@
+ 		nvmem-cells = <&eeprom_factory_0>, <&macaddr_bdinfo_de00 0>;
+ 		nvmem-cell-names = "eeprom", "mac-address";
+ 		ieee80211-freq-limit = <2400000 2500000>;
+-
+-		led {
+-			led-sources = <0>;
+-			led-active-low;
+-		};
+ 	};
+ };
+ 
+diff --git a/target/linux/ramips/dts/mt7621_cudy_wr1300-v2v3.dtsi b/target/linux/ramips/dts/mt7621_cudy_wr1300-v2v3.dtsi
+--- a/target/linux/ramips/dts/mt7621_cudy_wr1300-v2v3.dtsi
++++ b/target/linux/ramips/dts/mt7621_cudy_wr1300-v2v3.dtsi
+@@ -24,13 +24,13 @@
+ 
+ 		reset {
+ 			label = "reset";
+-			gpios = <&gpio 18 GPIO_ACTIVE_LOW>;
++			gpios = <&gpio 10 GPIO_ACTIVE_LOW>;
+ 			linux,code = <KEY_RESTART>;
+ 		};
+ 
+ 		wps {
+ 			label = "wps";
+-			gpios = <&gpio 7 GPIO_ACTIVE_LOW>;
++			gpios = <&gpio 12 GPIO_ACTIVE_LOW>;
+ 			linux,code = <KEY_WPS_BUTTON>;
+ 		};
+ 	};
+@@ -39,98 +39,111 @@
+ 		compatible = "gpio-leds";
+ 
+ 		led_sys: sys {
+-			label = "green:sys";
+-			gpios = <&gpio 15 GPIO_ACTIVE_LOW>;
+-		};
+-
+-		wps {
+-			function = LED_FUNCTION_WPS;
+-			color = <LED_COLOR_ID_GREEN>;
+-			gpios = <&gpio 13 GPIO_ACTIVE_LOW>;
+-		};
+-	};
+-};
+-
+-&spi0 {
++			label = "blue:status";
++			gpios = <&gpio 18 0>;
++			default-state = "on";
++		};
++
++		internet {
++			label = "blue:wan-online";
++			gpios = <&gpio 13 1>;
++		};
++
++		fault {
++			label = "red:fault";
++			gpios = <&gpio 15 1>;
++		};
++
++		wan {
++			label = "blue:wan";
++			gpios = <&gpio 16 1>;
++		};
++
++		lan {
++			label = "blue:lan";
++			gpios = <&gpio 4 1>;
++		};
++
++		wlan2g {
++			label = "blue:wlan-2ghz";
++			gpios = <&gpio 3 1>;
++			linux,default-trigger = "phy0tpt";
++		};
++
++		wlan5g {
++			label = "blue:wlan-5ghz";
++			gpios = <&gpio 8 1>;
++			linux,default-trigger = "phy1tpt";
++		};
++	};
++};
++
++&reg_vbus {
++	/delete-property/ regulator-always-on;
++	gpios = <&gpio 7 0>;
++	enable-active-high;
++};
++
++&nand {
+ 	status = "okay";
+ 
+-	flash@0 {
+-		compatible = "jedec,spi-nor";
+-		reg = <0>;
+-		spi-max-frequency = <40000000>;
+-
+-		partitions {
+-			compatible = "fixed-partitions";
+-			#address-cells = <1>;
+-			#size-cells = <1>;
+-
+-			partition@0 {
+-				label = "u-boot";
+-				reg = <0x0 0x30000>;
+-				read-only;
+-			};
+-
+-			partition@30000 {
+-				label = "u-boot-env";
+-				reg = <0x30000 0x10000>;
+-				read-only;
+-			};
+-
+-			partition@40000 {
+-				label = "factory";
+-				reg = <0x40000 0x10000>;
+-				read-only;
+-
+-				nvmem-layout {
+-					compatible = "fixed-layout";
+-					#address-cells = <1>;
+-					#size-cells = <1>;
+-
+-					eeprom_factory_0: eeprom@0 {
+-						reg = <0x0 0x400>;
+-					};
+-
+-					eeprom_factory_8000: eeprom@8000 {
+-						reg = <0x8000 0x4da8>;
+-					};
++	partitions {
++		compatible = "fixed-partitions";
++		#address-cells = <1>;
++		#size-cells = <1>;
++
++		partition@0 {
++			label = "u-boot";
++			reg = <0x0 0x100000>;
++			read-only;
++		};
++
++		partition@100000 {
++			label = "factory";
++			reg = <0x100000 0x80000>;
++			read-only;
++
++			nvmem-layout {
++				compatible = "fixed-layout";
++				#address-cells = <1>;
++				#size-cells = <1>;
++
++				eeprom_factory_0: eeprom@0 {
++					reg = <0x0 0x400>;
++				};
++
++				eeprom_factory_8000: eeprom@8000 {
++					reg = <0x8000 0x4da8>;
+ 				};
+ 			};
+-
+-			partition@50000 {
+-				compatible = "denx,uimage";
+-				label = "firmware";
+-				reg = <0x50000 0xf80000>;
+-			};
+-
+-			partition@fd0000 {
+-				label = "debug";
+-				reg = <0xfd0000 0x10000>;
+-				read-only;
+-			};
+-
+-			partition@fe0000 {
+-				label = "backup";
+-				reg = <0xfe0000 0x10000>;
+-				read-only;
+-			};
+-
+-			partition@ff0000 {
+-				label = "bdinfo";
+-				reg = <0xff0000 0x10000>;
+-				read-only;
+-
+-				nvmem-layout {
+-					compatible = "fixed-layout";
+-					#address-cells = <1>;
+-					#size-cells = <1>;
+-
+-					macaddr_bdinfo_de00: macaddr@de00 {
+-						compatible = "mac-base";
+-						reg = <0xde00 0x6>;
+-						#nvmem-cell-cells = <1>;
+-					};
++		};
++
++		partition@180000 {
++			label = "bdinfo";
++			reg = <0x180000 0x80000>;
++			read-only;
++
++			nvmem-layout {
++				compatible = "fixed-layout";
++				#address-cells = <1>;
++				#size-cells = <1>;
++
++				macaddr_bdinfo_de00: macaddr@de00 {
++					compatible = "mac-base";
++					reg = <0xde00 0x6>;
++					#nvmem-cell-cells = <1>;
+ 				};
+ 			};
++		};
++
++		partition@200000 {
++			label = "kernel";
++			reg = <0x200000 0x600000>;
++		};
++
++		partition@800000 {
++			label = "ubi";
++			reg = <0x800000 0x7800000>;
+ 		};
+ 	};
+ };
+@@ -147,43 +160,43 @@
+ &gmac1 {
+ 	status = "okay";
+ 	label = "wan";
+-	phy-handle = <&ethphy4>;
++	phy-handle = <&ethphy0>;
+ 
+ 	nvmem-cells = <&macaddr_bdinfo_de00 1>;
+ 	nvmem-cell-names = "mac-address";
+ };
+ 
+-&ethphy4 {
++&ethphy0 {
+ 	/delete-property/ interrupts;
+ };
+ 
+ &switch0 {
+ 	ports {
+-		port@0 {
++		port@1 {
++			status = "okay";
++			label = "lan1";
++		};
++
++		port@2 {
++			status = "okay";
++			label = "lan2";
++		};
++
++		port@3 {
++			status = "okay";
++			label = "lan3";
++		};
++
++		port@4 {
+ 			status = "okay";
+ 			label = "lan4";
+-		};
+-
+-		port@1 {
+-			status = "okay";
+-			label = "lan3";
+-		};
+-
+-		port@2 {
+-			status = "okay";
+-			label = "lan2";
+-		};
+-
+-		port@3 {
+-			status = "okay";
+-			label = "lan1";
+ 		};
+ 	};
+ };
+ 
+ &state_default {
+ 	gpio {
+-		groups = "wdt", "i2c", "jtag";
++		groups = "i2c", "jtag", "uart2", "uart3", "wdt";
+ 		function = "gpio";
+ 	};
+ };

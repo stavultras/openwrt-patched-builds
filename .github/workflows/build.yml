@@ -94,6 +94,33 @@ jobs:
               /leds/led-internet label blue:internet
               /leds/led-wan function wan
               /soc/spi@1100a000/flash@0/partitions/partition@5c0000 label ubi
+          - name: Cudy WR1300S (128 MB NAND)
+            id: wr1300s-128m-nand
+            target: ramips/mt7621
+            profile: cudy_wr1300-v3
+            image_name: cudy_wr1300s-128mb-nand
+            dtb: mt7621_cudy_wr1300-v3
+            patch: patches/Cudy-WR1300S-128MB-NAND.patch
+            overlay: overlays/cudy-wr1300s-128mb-nand.dtso
+            kernel: uimage-lzma
+            delete_nodes: |
+              /palmbus@1e000000/spi@b00/flash@0
+              /leds/wps
+              /pcie@1e140000/pcie@0,0/wifi@0,0/led
+            image_size: ''
+            files: files/cudy-wr1300s-128mb-nand
+            recovery: true
+            packages: 'luci kmod-usb3 ubi-utils'
+            checks: |
+              / model Cudy WR1300S 128MB NAND
+              /nand@1e003000 status okay
+              /nand@1e003000/partitions/partition@100000 reg 1048576 524288
+              /nand@1e003000/partitions/partition@180000 reg 1572864 524288
+              /nand@1e003000/partitions/partition@200000 reg 2097152 6291456
+              /nand@1e003000/partitions/partition@800000 reg 8388608 125829120
+              /palmbus@1e000000/spi@b00 status disabled
+              /ethernet@1e100000/mdio-bus/switch@1f/ports/port@4 status okay
+              /leds/sys label blue:status
           - name: netis NX30 v2 (USB soldered)
             id: nx30v2-usb
             target: mediatek/filogic
@@ -166,12 +193,22 @@ jobs:
           done
           patch -d upstream -p1 --dry-run < "${{ matrix.patch }}"
 
+      - name: Verify Xiaomi 64 MB bootloader
+        if: matrix.id == 'r4a-gigabit-v2-64m'
+        working-directory: bootloader/xiaomi-mi-router-4a-gigabit-v2-64mb
+        run: |
+          sha256sum -c sha256sums
+          test "$(stat -c %s u-boot-mt7621.bin)" -eq $((0x30000))
+
       - name: Download ImageBuilder
         run: |
           BASE="https://downloads.openwrt.org/releases/$VER/targets/$TARGET"
           NAME="openwrt-imagebuilder-$VER-${TARGET/\//-}.Linux-x86_64"
           curl -fLO "$BASE/$NAME.tar.zst" || curl -fLO "$BASE/$NAME.tar.xz"
           mkdir ib && tar -xaf "$NAME".tar.* -C ib --strip-components=1
+
+          # APK may return several tags on one line. Keep only the ABI value.
+          sed -i "s/grep openwrt:abiversion/grep -o 'openwrt:abiversion=[^ ]*'/" ib/Makefile
 
       - name: Patch DTB
         working-directory: ib
@@ -180,6 +217,10 @@ jobs:
           [ -n "$DTB" ] || { echo "DTB not found"; exit 1; }
           dtc -q -@ -I dts -O dtb -o overlay.dtbo "$GITHUB_WORKSPACE/${{ matrix.overlay }}"
           dtc -q -I dtb -O dts -o before.dts "$DTB"
+          if [ "${{ matrix.id }}" = wr1300s-128m-nand ]; then
+            cp "$DTB" original.dtb
+            sh "$GITHUB_WORKSPACE/scripts/wr1300s.sh" "$DTB"
+          fi
           fdtoverlay -i "$DTB" -o patched.dtb overlay.dtbo
           while read -r node; do
             [ -n "$node" ] || continue
@@ -218,6 +259,10 @@ jobs:
             echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH ($(date -ud @$SOURCE_DATE_EPOCH))"
             "$HOST/mkimage" -f kernel.its "$KDIR/$PROFILE-kernel.bin"
             ;;
+          uimage-lzma)
+            KERNEL="$KDIR/$PROFILE-kernel.bin"
+            python3 "$GITHUB_WORKSPACE/scripts/wr1300s-uimage.py" "$KERNEL" "$KERNEL"
+            ;;
           lzma-loader)
             python3 "$GITHUB_WORKSPACE/scripts/lzma-loader.py" repack \
               "$KDIR/$PROFILE-kernel.bin" "$KDIR/vmlinux" patched.dtb "$HOST/lzma"
@@ -247,12 +292,21 @@ jobs:
         working-directory: ib
         run: |
           BASE="https://downloads.openwrt.org/releases/$VER/targets/$TARGET"
-          REC="openwrt-$VER-${TARGET/\//-}-$PROFILE-initramfs-recovery.itb"
+          PREFIX="openwrt-$VER-${TARGET/\//-}-$PROFILE-initramfs"
+          REC="$PREFIX-recovery.itb"
+          if [ "${{ matrix.kernel }}" = uimage-lzma ]; then
+            REC="$PREFIX-kernel.bin"
+          fi
           curl -fLO "$BASE/$REC"
           curl -fsSL "$BASE/sha256sums" | grep " \*$REC\$" | sha256sum -c
-          sh "$GITHUB_WORKSPACE/scripts/recovery-fit.sh" "$REC" patched.dtb \
-            "bin/targets/$TARGET/$REC" staging_dir/host/bin/mkimage
-          dumpimage -l "bin/targets/$TARGET/$REC"
+          if [ "${{ matrix.kernel }}" = uimage-lzma ]; then
+            OUT="bin/targets/$TARGET/$PREFIX-recovery.bin"
+            python3 "$GITHUB_WORKSPACE/scripts/wr1300s-uimage.py" --recovery "$REC" "$OUT"
+          else
+            OUT="bin/targets/$TARGET/$REC"
+            sh "$GITHUB_WORKSPACE/scripts/recovery-fit.sh" "$REC" patched.dtb "$OUT" staging_dir/host/bin/mkimage
+          fi
+          dumpimage -l "$OUT"
 
       - name: Collect images
         run: |
@@ -262,6 +316,14 @@ jobs:
             f=$(basename "$f")
             cp "ib/bin/targets/$TARGET/$f" "out/${f/$PROFILE/${{ matrix.image_name }}}"
           done
+          if [ "${{ matrix.id }}" = wr1300s-128m-nand ]; then
+            FW=$(echo out/*-squashfs-sysupgrade.bin)
+            ib/staging_dir/host/bin/fwtool -i metadata.json "$FW"
+            jq -e '.new_supported_devices == ["cudy,wr1300s-128mb-nand"]' metadata.json
+            tar -xOf "$FW" sysupgrade-cudy_wr1300s-128mb-nand/CONTROL | grep -Fx 'BOARD=cudy_wr1300s-128mb-nand'
+            test -s out/*-initramfs-recovery.bin
+            (cd bootloader/cudy-wr1300s-128mb-nand && sha256sum -c sha256sums)
+          fi
           ls -l out
           # verbatim in a FIT, or inside the LZMA stream of an lzma-loader kernel
           for f in out/*; do
@@ -297,9 +359,10 @@ jobs:
 
           - `*cudy_wr3000-v1-64mb-nor-squashfs-sysupgrade.bin`: Cudy WR3000 v1 with the 16 MB NOR replaced by a **64 MB** NOR. Do NOT flash on stock 16 MB boards.
           - `*cudy_wr3000-v1-128mb-nand-squashfs-sysupgrade.itb`: Cudy WR3000 v1 with the NOR replaced by a **128 MB SPI-NAND** (ESMT F50L1G41LB), running the OpenWrt BL2/U-Boot from `bootloader/` in this repository. `*-initramfs-recovery.itb` is its TFTP recovery image. First install: see the README.
+          - `*cudy_wr1300s-128mb-nand-squashfs-sysupgrade.bin`: Cudy WR1300S with **128 MB parallel NAND** and this repository's MT7621 U-Boot. Do NOT flash on stock 16 MB boards, SPI-NAND or WR1300 v3. Use `*-initramfs-recovery.bin` for TFTP recovery. See README for first install.
           - `*netis_nx30-v2-usb-squashfs-sysupgrade.itb`: netis NX30 V2 with a **soldered USB port** (USB 2.0, VBUS on GPIO 14). Includes kmod-usb3.
           - `*xiaomi_mi-router-4a-gigabit-v2-32mb-squashfs-sysupgrade.bin`: Xiaomi Mi Router 4A Gigabit Edition v2 with a **32 MB** NOR, booted by **Breed or U-Boot**. Do NOT flash on stock 16 MB boards.
-          - `*xiaomi_mi-router-4a-gigabit-v2-64mb-squashfs-sysupgrade.bin`: Xiaomi Mi Router 4A Gigabit Edition v2 with a **64 MB** NOR, booted by **U-Boot** (Breed doesn't support 64 MB). Do NOT flash on stock 16 MB boards.
+          - `*xiaomi_mi-router-4a-gigabit-v2-64mb-squashfs-sysupgrade.bin`: Xiaomi Mi Router 4A Gigabit Edition v2 with a **64 MB** NOR, booted by **U-Boot** from `bootloader/xiaomi-mi-router-4a-gigabit-v2-64mb/` in this repository (Breed doesn't support 64 MB). See README for first install. Do NOT flash on stock 16 MB boards.
 
           All images include LuCI. Attended Sysupgrade is intentionally left out: it would install stock images and undo the mods.
 
