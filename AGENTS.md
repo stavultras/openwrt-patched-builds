@@ -18,6 +18,7 @@ Supported boards (each = one matrix entry in the workflow):
 |---|---|---|---|
 | Cudy WR3000 v1, 16→64 MB NOR | mediatek/filogic | `cudy_wr3000-v1` | `cudy_wr3000-v1-64mb-nor` |
 | Cudy WR3000 v1, NOR→128 MB SPI-NAND (ESMT F50L1G41LB) | mediatek/filogic | `cudy_wr3000s-v1-ubootmod` (reused!) | `cudy_wr3000-v1-128mb-nand` |
+| Cudy SP30W v1 (no mod; pre-merge board support from PR #24584) | mediatek/filogic | `cudy_sp30w-v1` (added by patch to `filogic.mk`) | `cudy_sp30w-v1` |
 | netis NX30 V2, soldered USB 2.0 (VBUS on GPIO 14) | mediatek/filogic | `netis_nx30v2` | `netis_nx30-v2-usb` |
 | Xiaomi Mi Router 4A Gigabit Edition v2, 16→32 MB NOR (Breed or U-Boot) | ramips/mt7621 | `xiaomi_mi-router-4a-gigabit-v2` | `xiaomi_mi-router-4a-gigabit-v2-32mb` |
 | Xiaomi Mi Router 4A Gigabit Edition v2, 16→64 MB NOR (U-Boot only; Breed can't do 64 MB) | ramips/mt7621 | `xiaomi_mi-router-4a-gigabit-v2` | `xiaomi_mi-router-4a-gigabit-v2-64mb` |
@@ -26,8 +27,10 @@ Supported boards (each = one matrix entry in the workflow):
 
 - `.github/workflows/build.yml` — the whole CI pipeline (single file, all boards in a matrix).
 - `patches/*.patch` — git-format patches against upstream OpenWrt DTS files. **Not applied
-  at build time**; they document the change and are dry-run-checked against each new
-  release's DTS so upstream drift fails the build for human review.
+  at build time** (except SP30W, which applies its patch inside the ImageBuilder to add
+  the `filogic.mk` profile and patch base-files); they document the change and are
+  dry-run-checked against each new release's sources so upstream drift fails the build
+  for human review.
 - `overlays/*.dtso` — DTBO overlays that make the *equivalent* change to the stock DTB in
   the ImageBuilder. This is what actually gets applied. **Every patch has a matching
   overlay; when you change one, change the other.**
@@ -60,12 +63,17 @@ Supported boards (each = one matrix entry in the workflow):
 2. **Version gate**: latest stable from `downloads.openwrt.org/.versions.json`; skip if
    release `vX.Y.Z` exists, unless manual dispatch with `force=true`. On push/PR runs
    `force` is unset, so they only build when a new upstream release has appeared.
-3. **Patch check**: fetch the upstream DTS files listed in the patch's `+++ b/` lines at
-   tag `vX.Y.Z`, `patch --dry-run`. Failure here means upstream changed the board — review
-   and update *both* patch and overlay; never silence the check.
-4. **Patch DTB**: `dtc` compiles the overlay, `fdtoverlay` applies it to the stock DTB,
-   `fdtput -r` deletes `delete_nodes`, then every line of `checks`
-   (`<node> <prop> <expected>`) is asserted with `fdtget`.
+3. **Patch check**: fetch the upstream files listed in the patch's `--- a/` (pre-image)
+   lines at tag `vX.Y.Z` (`/dev/null` new files are skipped), `patch --dry-run`. Failure
+   here means upstream changed the board — review and update *both* patch and overlay;
+   never silence the check.
+4. **Patch DTB**: `dtc` compiles the overlay, `fdtoverlay` applies it to the stock DTB
+   (`dtb_donor` overrides the donor DTB for SP30W), `fdtput -r` deletes `delete_nodes`,
+   then every line of `checks` (`<node> <prop> <expected>`) is asserted with `fdtget`.
+   For `cudy-sp30w-v1` it also applies the patch to the ImageBuilder, stages patched
+   base-files into `ib/sp30w-files` (`FILES=`), installs the patched DTB under
+   `mt7981b-cudy-sp30w-v1`, derives its `.its` from WR3000 v1, and regenerates
+   `.targetinfo` / `.profiles.mk` so the new profile is visible to `make image`.
 5. **Kernel fix-up** (ImageBuilder never rebuilds the kernel, so embedded DTBs would stay
    stock):
    - `kernel: fit` (WR3000 NOR): rebuild the kernel FIT from the shipped `.its` with the
@@ -142,6 +150,6 @@ python3 -m py_compile scripts/*.py
 sh -n scripts/recovery-fit.sh bootloader/*/build.sh
 ```
 
-To dry-run a patch against a release's DTS, mirror the workflow's "Check patch against
-upstream DTS" step (fetch `+++ b/` paths from `raw.githubusercontent.com/openwrt/openwrt/v$VER/`).
+To dry-run a patch against a release, mirror the workflow's "Check patch against
+upstream sources" step (fetch `--- a/` paths from `raw.githubusercontent.com/openwrt/openwrt/v$VER/`).
 The scripts are self-documenting — read their header docstrings before changing them.

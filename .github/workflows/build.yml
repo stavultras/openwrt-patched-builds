@@ -94,6 +94,35 @@ jobs:
               /leds/led-internet label blue:internet
               /leds/led-wan function wan
               /soc/spi@1100a000/flash@0/partitions/partition@5c0000 label ubi
+          - name: Cudy SP30W v1
+            id: cudy-sp30w-v1
+            target: mediatek/filogic
+            profile: cudy_sp30w-v1     # Device profile added to filogic.mk by patch
+            image_name: cudy_sp30w-v1
+            dtb: mt7981b-cudy-sp30w-v1 # DTB built from WR3000 v1 donor + overlay
+            dtb_donor: mt7981b-cudy-wr3000-v1   # stock DTB in the ImageBuilder
+            patch: patches/Cudy-SP30W-V1.patch
+            overlay: overlays/cudy-sp30w-v1.dtso
+            kernel: fit               # rebuild kernel FIT with the SP30W DTB
+            delete_nodes: |
+              /leds/led-0
+              /leds/led-1
+              /leds/led-2
+              /leds/led-3
+              /leds/led-4
+              /leds/led-5
+            image_size: ''            # Device/cudy_sp30w-v1 already sets 15424k
+            files: ib/sp30w-files     # staged from patched IB base-files below
+            packages: 'luci'
+            checks: |
+              / model Cudy SP30W v1
+              / compatible cudy,sp30w-v1 mediatek,mt7981
+              /leds/led_power color 3
+              /leds/led_fault color 1
+              /leds/led_wifi2g linux,default-trigger phy0tpt
+              /soc/ethernet@15100000/mdio-bus/switch@1f/ports/port@0 label wan
+              /soc/ethernet@15100000/mdio-bus/switch@1f/ports/port@4 label lan4
+              /soc/spi@11009000/flash@0/partitions/partition@f0000 reg 983040 15794176
           - name: Cudy WR1300S (128 MB NAND)
             id: wr1300s-128m-nand
             target: ramips/mt7621
@@ -182,16 +211,17 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y device-tree-compiler zstd u-boot-tools
 
       # The DTB is edited with an overlay, so make sure the patch it mirrors
-      # still applies to this release's DTS. If it doesn't, upstream changed
-      # the board and the overlay must be reviewed.
-      - name: Check patch against upstream DTS
+      # still applies to this release's sources. If it doesn't, upstream changed
+      # the board and the overlay must be reviewed. Fetch pre-image (--- a/) paths
+      # so patches adding new files (--- /dev/null) skip the download.
+      - name: Check patch against upstream sources
         run: |
           mkdir upstream
-          for f in $(sed -n 's|^+++ b/||p' "${{ matrix.patch }}"); do
+          for f in $(sed -n 's|^--- a/||p' "${{ matrix.patch }}"); do
             mkdir -p "upstream/$(dirname "$f")"
             curl -fsSL "https://raw.githubusercontent.com/openwrt/openwrt/v$VER/$f" -o "upstream/$f"
           done
-          patch -d upstream -p1 --dry-run < "${{ matrix.patch }}"
+          patch -d upstream -p1 --dry-run --forward < "${{ matrix.patch }}"
 
       - name: Verify Xiaomi 64 MB bootloader
         if: matrix.id == 'r4a-gigabit-v2-64m'
@@ -213,8 +243,19 @@ jobs:
       - name: Patch DTB
         working-directory: ib
         run: |
-          DTB=$(find build_dir -name "image-$DTB_NAME.dtb" | head -n1)
+          DTB=$(find build_dir -name "image-${{ matrix.dtb_donor || matrix.dtb }}.dtb" | head -n1)
           [ -n "$DTB" ] || { echo "DTB not found"; exit 1; }
+          if [ "${{ matrix.id }}" = cudy-sp30w-v1 ]; then
+            # Adds Device/cudy_sp30w-v1 to filogic.mk and patches base-files.
+            # base-files itself comes from an APK, so pass the patched files
+            # to make image via FILES= (copied over the rootfs last).
+            patch -d . -p1 --forward --fuzz=0 < "$GITHUB_WORKSPACE/${{ matrix.patch }}"
+            B=target/linux/mediatek/filogic/base-files
+            mkdir -p sp30w-files/lib/upgrade sp30w-files/etc/board.d sp30w-files/etc/hotplug.d/ieee80211
+            cp "$B/lib/upgrade/platform.sh" sp30w-files/lib/upgrade/
+            cp "$B/etc/board.d/01_leds" sp30w-files/etc/board.d/
+            cp "$B/etc/hotplug.d/ieee80211/11_fix_wifi_mac" sp30w-files/etc/hotplug.d/ieee80211/
+          fi
           dtc -q -@ -I dts -O dtb -o overlay.dtbo "$GITHUB_WORKSPACE/${{ matrix.overlay }}"
           dtc -q -I dtb -O dts -o before.dts "$DTB"
           if [ "${{ matrix.id }}" = wr1300s-128m-nand ]; then
@@ -235,6 +276,25 @@ jobs:
             [ "$got" = "$want" ] || { echo "$node $prop: got '$got', want '$want'"; exit 1; }
           done <<< "${{ matrix.checks }}"
           cp patched.dtb "$DTB"
+          if [ "${{ matrix.id }}" = cudy-sp30w-v1 ]; then
+            # Publish the patched DTB under SP30W's DTB name and derive its
+            # kernel FIT .its + donor kernel (for timestamp) from WR3000 v1's.
+            KDIR=$(dirname "$DTB")
+            cp patched.dtb "$KDIR/image-$DTB_NAME.dtb"
+            sed -e "s/cudy_wr3000-v1/cudy_sp30w-v1/g" \
+                -e "s/image-mt7981b-cudy-wr3000-v1\.dtb/image-$DTB_NAME.dtb/g" \
+                "$KDIR/cudy_wr3000-v1-kernel.bin.its" > "$KDIR/$PROFILE-kernel.bin.its"
+            cp "$KDIR/cudy_wr3000-v1-kernel.bin" "$KDIR/$PROFILE-kernel.bin"
+            # ImageBuilder caches profiles in .targetinfo/.profiles.mk; rescan
+            # target/linux so make image sees Device/cudy_sp30w-v1.
+            mkdir -p tmp/info
+            TOPDIR=$PWD make -j$(nproc) -r -s -f include/scan.mk \
+              SCAN_TARGET="targetinfo" SCAN_DIR="target/linux" SCAN_NAME="target" \
+              SCAN_DEPTH=3 SCAN_EXTRA="" SCAN_MAKEOPTS="TARGET_BUILD=1"
+            cp tmp/.targetinfo .targetinfo
+            rm -f .profiles.mk
+            make -s .profiles.mk
+          fi
 
       # ImageBuilder never rebuilds the kernel, so profiles whose prebuilt
       # kernel embeds the DTB would ship the stock DTB:
@@ -324,6 +384,11 @@ jobs:
             test -s out/*-initramfs-recovery.bin
             (cd bootloader/cudy-wr1300s-128mb-nand && sha256sum -c sha256sums)
           fi
+          if [ "${{ matrix.id }}" = cudy-sp30w-v1 ]; then
+            FW=$(echo out/*-squashfs-sysupgrade.bin)
+            ib/staging_dir/host/bin/fwtool -i metadata.json "$FW"
+            jq -e '.supported_devices == ["cudy,sp30w-v1","R137"] and .version.board == "cudy_sp30w-v1"' metadata.json
+          fi
           ls -l out
           # verbatim in a FIT, or inside the LZMA stream of an lzma-loader kernel
           for f in out/*; do
@@ -359,6 +424,7 @@ jobs:
 
           - `*cudy_wr3000-v1-64mb-nor-squashfs-sysupgrade.bin`: Cudy WR3000 v1 with the 16 MB NOR replaced by a **64 MB** NOR. Do NOT flash on stock 16 MB boards.
           - `*cudy_wr3000-v1-128mb-nand-squashfs-sysupgrade.itb`: Cudy WR3000 v1 with the NOR replaced by a **128 MB SPI-NAND** (ESMT F50L1G41LB), running the OpenWrt BL2/U-Boot from `bootloader/` in this repository. `*-initramfs-recovery.itb` is its TFTP recovery image. First install: see the README.
+          - `*cudy_sp30w-v1-squashfs-sysupgrade.bin`: Cudy SP30W v1 (OEM WR3000 v1, stock 16 MB NOR, **no hardware mod**), with board support from [openwrt/openwrt#24584](https://github.com/openwrt/openwrt/pull/24584). From the OEM migration firmware flash via SSH `mtd -r write` (not LuCI/sysupgrade). First install: see README.
           - `*cudy_wr1300s-128mb-nand-squashfs-sysupgrade.bin`: Cudy WR1300S with **128 MB parallel NAND** and this repository's MT7621 U-Boot. Do NOT flash on stock 16 MB boards, SPI-NAND or WR1300 v3. Use `*-initramfs-recovery.bin` for TFTP recovery. See README for first install.
           - `*netis_nx30-v2-usb-squashfs-sysupgrade.itb`: netis NX30 V2 with a **soldered USB port** (USB 2.0, VBUS on GPIO 14). Includes kmod-usb3.
           - `*xiaomi_mi-router-4a-gigabit-v2-32mb-squashfs-sysupgrade.bin`: Xiaomi Mi Router 4A Gigabit Edition v2 with a **32 MB** NOR, booted by **Breed or U-Boot**. Do NOT flash on stock 16 MB boards.

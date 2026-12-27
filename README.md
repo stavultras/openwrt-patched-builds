@@ -15,6 +15,7 @@ with the official ImageBuilder whenever a new OpenWrt stable release appears.
 |---|---|---|---|
 | `*cudy_wr3000-v1-64mb-nor-squashfs-sysupgrade.bin` | Cudy WR3000 v1 | 16 MB NOR replaced by 64 MB NOR | [patches/Cudy-WR3000-V1-64MB-NOR.patch](patches/Cudy-WR3000-V1-64MB-NOR.patch) |
 | `*cudy_wr3000-v1-128mb-nand-squashfs-sysupgrade.itb` | Cudy WR3000 v1 | 16 MB NOR replaced by 128 MB SPI-NAND (ESMT F50L1G41LB); OpenWrt BL2/U-Boot, [first install](#cudy-wr3000-v1-128-mb-nand-first-install) | [patches/Cudy-WR3000-V1-128MB-NAND.patch](patches/Cudy-WR3000-V1-128MB-NAND.patch) |
+| `*cudy_sp30w-v1-squashfs-sysupgrade.bin` | Cudy SP30W v1 | None — stock 16 MB NOR board (OEM WR3000 v1); pre-merge board support from [PR #24584](https://github.com/openwrt/openwrt/pull/24584), [first install](#cudy-sp30w-v1-first-install) | [patches/Cudy-SP30W-V1.patch](patches/Cudy-SP30W-V1.patch) |
 | `*cudy_wr1300s-128mb-nand-squashfs-sysupgrade.bin` | Cudy WR1300S | 128 MB parallel NAND, MT7621 U-Boot, [first install](#cudy-wr1300s-128-mb-nand-first-install) | [patches/Cudy-WR1300S-128MB-NAND.patch](patches/Cudy-WR1300S-128MB-NAND.patch) |
 | `*netis_nx30-v2-usb-squashfs-sysupgrade.itb` | netis NX30 V2 | USB port soldered (USB 2.0, VBUS on GPIO 14) | [patches/netis-NX30-V2-USB.patch](patches/netis-NX30-V2-USB.patch) |
 | `*xiaomi_mi-router-4a-gigabit-v2-32mb-squashfs-sysupgrade.bin` | Xiaomi Mi Router 4A Gigabit Edition v2 | 16 MB NOR replaced by 32 MB NOR; Breed or U-Boot | [patches/Xiaomi-R4A-Gigabit-V2-32MB.patch](patches/Xiaomi-R4A-Gigabit-V2-32MB.patch) |
@@ -59,6 +60,44 @@ with the WR3000 v1 LEDs and 3 LAN ports in the DTB, so its board name is
 the FIP is the official BL31 plus U-Boot built with
 [`469-add-cudy_wr3000-v1-nand.patch`](bootloader/cudy-wr3000-v1-128mb-nand/469-add-cudy_wr3000-v1-nand.patch)
 (`build.sh` in that folder rebuilds it).
+
+## Cudy SP30W v1 first install
+
+Cudy SP30W v1 is the ISP/OEM version of the WR3000 v1 (same MT7981B, 16 MB SPI-NOR,
+256 MB RAM and MT7976CN Wi-Fi), but with 4 LAN ports and different LEDs. It needs
+**no hardware modification**. These builds ship it before upstream merges
+[openwrt/openwrt#24584](https://github.com/openwrt/openwrt/pull/24584) (DTS overlay on the
+WR3000 v1 DTB, `Device/cudy_sp30w-v1` profile, and PR's `platform.sh`, `01_leds` and
+`11_fix_wifi_mac` entries). The board identity is `cudy,sp30w-v1` (`cudy_sp30w-v1`),
+with OEM `R137` also in `supported_devices`. Once an official OpenWrt release supports
+SP30W v1, you can switch to official images.
+
+The PR describes two ways to install from stock firmware:
+
+1. **Via Cudy's RSA-signed intermediate migration image:**
+   - Flash the intermediate migration image for SP30W v1 (sent by Cudy to the PR author;
+     mirror linked in the PR: <https://drive.google.com/file/d/1kNdWJLd9laELPbylsjoFqVK2cQi6V0MW>).
+   - **Do NOT use LuCI or `sysupgrade` from that migration firmware.** Cudy's OEM
+     `platform.sh` does not list `cudy,sp30w-v1` in its SPI-NOR case and falls back to
+     `nand_do_upgrade`, which fails on SPI-NOR.
+   - Instead copy this repo's `*cudy_sp30w-v1-squashfs-sysupgrade.bin` over SSH and flash
+     the `firmware` MTD partition with `mtd`:
+     ```bash
+     IMG=$(ls openwrt-*-cudy_sp30w-v1-squashfs-sysupgrade.bin)
+     scp -O "$IMG" root@192.168.1.1:/tmp/fw.bin
+     ssh root@192.168.1.1 'mtd -r write /tmp/fw.bin firmware'
+     ```
+   - After reboot, OpenWrt is at <http://192.168.1.1> (LuCI is included). Later updates
+     are normal sysupgrades with this repo's `*cudy_sp30w-v1-squashfs-sysupgrade.bin`.
+2. **Via UART & TFTP** (115200 8N1, LAN to PC at `192.168.1.88/24`, hold Reset while
+   powering on for ~5 s, then interrupt U-Boot's failed TFTP download in the MTK console):
+   needs an `initramfs-kernel.bin` built from the PR branch (not included in this release);
+   see the [PR description](https://github.com/openwrt/openwrt/pull/24584) for the exact
+   `setenv bootfile` / `tftpboot` / `bootm` commands and the stock-firmware TFTP recovery
+   procedure (<https://drive.google.com/file/d/1LGbzaO-cfYHt4oXhUhQ4ZylMl72z_FGm>).
+
+**Warning:** images from this repository are unofficial and not supported by OpenWrt or Cudy.
+Do NOT flash the WR3000 v1 images on SP30W v1 (different LEDs and LAN port layout).
 
 ## Cudy WR1300S 128 MB NAND first install
 

@@ -1,0 +1,72 @@
+// Equivalent of mt7981b-cudy-sp30w-v1.dts from PR #24584 (patches/Cudy-SP30W-V1.patch),
+// applied to the stock Cudy WR3000 v1 DTB. SP30W v1 is the OEM WR3000 v1 (same
+// SPI-NOR layout and Wi-Fi) with 4 LAN ports (adds port@4) and its own 7 LEDs.
+// Factory/Wi-Fi EEPROM properties stay as in the stock v25.12.7 WR3000 v1 DTB.
+/dts-v1/;
+/plugin/;
+
+&{/} {
+	model = "Cudy SP30W v1";
+	compatible = "cudy,sp30w-v1", "mediatek,mt7981";
+};
+
+&{/aliases} {
+	led-boot = "/leds/led_power";
+	led-failsafe = "/leds/led_fault";
+	led-running = "/leds/led_power";
+	led-upgrade = "/leds/led_fault";
+};
+
+// Stock WR3000 led-0..led-5 are removed via matrix delete_nodes.
+&{/leds} {
+	led_power {
+		function = "power";		/* LED_FUNCTION_POWER */
+		color = <3>;			/* LED_COLOR_ID_BLUE */
+		gpios = <&pio 8 1>;		/* GPIO_ACTIVE_LOW */
+	};
+
+	led_internet {
+		function = "wan-online";		/* LED_FUNCTION_WAN_ONLINE */
+		color = <3>;			/* LED_COLOR_ID_BLUE */
+		gpios = <&pio 10 1>;		/* GPIO_ACTIVE_LOW */
+	};
+
+	led_fault {
+		function = "fault";		/* LED_FUNCTION_FAULT */
+		color = <1>;			/* LED_COLOR_ID_RED */
+		gpios = <&pio 4 1>;		/* GPIO_ACTIVE_LOW */
+	};
+
+	led_wan {
+		function = "wan";		/* LED_FUNCTION_WAN */
+		color = <3>;			/* LED_COLOR_ID_BLUE */
+		gpios = <&pio 11 1>;		/* GPIO_ACTIVE_LOW */
+	};
+
+	led_lan {
+		function = "lan";		/* LED_FUNCTION_LAN */
+		color = <3>;			/* LED_COLOR_ID_BLUE */
+		gpios = <&pio 9 1>;		/* GPIO_ACTIVE_LOW */
+	};
+
+	led_wifi2g {
+		function = "wlan-2ghz";		/* LED_FUNCTION_WLAN_2GHZ */
+		color = <3>;			/* LED_COLOR_ID_BLUE */
+		gpios = <&pio 6 1>;		/* GPIO_ACTIVE_LOW */
+		linux,default-trigger = "phy0tpt";
+	};
+
+	led_wifi5g {
+		function = "wlan-5ghz";		/* LED_FUNCTION_WLAN_5GHZ */
+		color = <3>;			/* LED_COLOR_ID_BLUE */
+		gpios = <&pio 7 1>;		/* GPIO_ACTIVE_LOW */
+		linux,default-trigger = "phy1tpt";
+	};
+};
+
+&{/soc/ethernet@15100000/mdio-bus/switch@1f/ports} {
+	port@4 {
+		reg = <4>;
+		label = "lan4";
+	};
+};

@@ -1,0 +1,215 @@
+From ea5adafec984036c4dd179e447f64436f925b2c6 Mon Sep 17 00:00:00 2001
+From: Dmitry Mostovoy <stavultras@gmail.com>
+Date: Fri, 7 Aug 2026 12:06:42 -0400
+Subject: [PATCH] mediatek: add support for Cudy SP30W v1
+
+Board support from openwrt/openwrt#24584 (commit ea5adafec984), rebased onto
+OpenWrt v25.12.7. The dtsi split from PR commit 1/2 is omitted; instead
+overlays/cudy-sp30w-v1.dtso turns the stock WR3000 v1 DTB into this board's
+DTB (SP30W v1 is the OEM WR3000 v1 with 4 LAN ports and its own LEDs).
+The new DTS file below is reference/documentation; ImageBuilder uses the
+overlay-produced DTB.
+
+Signed-off-by: Dmitry Mostovoy <stavultras@gmail.com>
+---
+ .../mediatek/dts/mt7981b-cudy-sp30w-v1.dts    | 115 ++++++++++++++++++
+ .../filogic/base-files/etc/board.d/01_leds    |   6 +
+ .../etc/hotplug.d/ieee80211/11_fix_wifi_mac   |   1 +
+ .../base-files/lib/upgrade/platform.sh        |   1 +
+ target/linux/mediatek/image/filogic.mk        |  17 +++
+ 5 files changed, 140 insertions(+)
+ create mode 100644 target/linux/mediatek/dts/mt7981b-cudy-sp30w-v1.dts
+
+diff --git a/target/linux/mediatek/dts/mt7981b-cudy-sp30w-v1.dts b/target/linux/mediatek/dts/mt7981b-cudy-sp30w-v1.dts
+new file mode 100644
+index 0000000..fa8ca7c
+--- /dev/null
++++ b/target/linux/mediatek/dts/mt7981b-cudy-sp30w-v1.dts
+@@ -0,0 +1,115 @@
++// SPDX-License-Identifier: (GPL-2.0 OR MIT)
++
++/dts-v1/;
++
++#include "mt7981b-cudy-wr3000-nor.dtsi"
++
++/ {
++	model = "Cudy SP30W v1";
++	compatible = "cudy,sp30w-v1", "mediatek,mt7981";
++
++	aliases {
++		label-mac-device = &gmac0;
++		led-boot = &led_status;
++		led-failsafe = &led_warning;
++		led-running = &led_status;
++		led-upgrade = &led_warning;
++		serial0 = &uart0;
++	};
++
++	leds {
++		compatible = "gpio-leds";
++
++		led_status: led_power {
++			function = LED_FUNCTION_POWER;
++			color = <LED_COLOR_ID_BLUE>;
++			gpios = <&pio 8 GPIO_ACTIVE_LOW>;
++		};
++
++		led_internet {
++			function = LED_FUNCTION_WAN_ONLINE;
++			color = <LED_COLOR_ID_BLUE>;
++			gpios = <&pio 10 GPIO_ACTIVE_LOW>;
++		};
++
++		led_warning: led_fault {
++			function = LED_FUNCTION_FAULT;
++			color = <LED_COLOR_ID_RED>;
++			gpios = <&pio 4 GPIO_ACTIVE_LOW>;
++		};
++
++		led_wan {
++			function = LED_FUNCTION_WAN;
++			color = <LED_COLOR_ID_BLUE>;
++			gpios = <&pio 11 GPIO_ACTIVE_LOW>;
++		};
++
++		led_lan {
++			function = LED_FUNCTION_LAN;
++			color = <LED_COLOR_ID_BLUE>;
++			gpios = <&pio 9 GPIO_ACTIVE_LOW>;
++		};
++
++		led_wifi2g {
++			function = LED_FUNCTION_WLAN_2GHZ;
++			color = <LED_COLOR_ID_BLUE>;
++			gpios = <&pio 6 GPIO_ACTIVE_LOW>;
++			linux,default-trigger = "phy0tpt";
++		};
++
++		led_wifi5g {
++			function = LED_FUNCTION_WLAN_5GHZ;
++			color = <LED_COLOR_ID_BLUE>;
++			gpios = <&pio 7 GPIO_ACTIVE_LOW>;
++			linux,default-trigger = "phy1tpt";
++		};
++	};
++};
++
++&switch {
++	ports {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		port@0 {
++			reg = <0>;
++			label = "wan";
++
++			nvmem-cell-names = "mac-address";
++			nvmem-cells = <&macaddr_bdinfo_de00 1>;
++		};
++
++		port@1 {
++			reg = <1>;
++			label = "lan1";
++		};
++
++		port@2 {
++			reg = <2>;
++			label = "lan2";
++		};
++
++		port@3 {
++			reg = <3>;
++			label = "lan3";
++		};
++
++		port@4 {
++			reg = <4>;
++			label = "lan4";
++		};
++
++		port@6 {
++			reg = <6>;
++			label = "cpu";
++			ethernet = <&gmac0>;
++			phy-mode = "2500base-x";
++
++			fixed-link {
++				speed = <2500>;
++				full-duplex;
++				pause;
++			};
++		};
++	};
++};
+diff --git a/target/linux/mediatek/filogic/base-files/etc/board.d/01_leds b/target/linux/mediatek/filogic/base-files/etc/board.d/01_leds
+index f5c63da..6ae3586 100644
+--- a/target/linux/mediatek/filogic/base-files/etc/board.d/01_leds
++++ b/target/linux/mediatek/filogic/base-files/etc/board.d/01_leds
+@@ -93,6 +93,12 @@ cudy,wr3000s-v1|\
+ cudy,wr3000s-v1-ubootmod)
+ 	ucidef_set_led_netdev "internet" "internet" "white:wan-online" "wan" "link"
+ 	;;
++cudy,sp30w-v1)
++	ucidef_set_led_default "internet_off" "internet_off" "red:fault" "1"
++	ucidef_set_led_netdev "internet" "internet" "blue:wan-online" "wan" "link"
++	ucidef_set_led_netdev "wan" "wan" "blue:wan" "wan" "tx rx"
++	ucidef_set_led_netdev "lan" "lan" "blue:lan" "br-lan" "link tx rx"
++	;;
+ cudy,wr3000u-v1|\
+ cudy,wbr3000uax-v1|\
+ cudy,wbr3000uax-v1-ubootmod)
+diff --git a/target/linux/mediatek/filogic/base-files/etc/hotplug.d/ieee80211/11_fix_wifi_mac b/target/linux/mediatek/filogic/base-files/etc/hotplug.d/ieee80211/11_fix_wifi_mac
+index 730d674..f815d2a 100644
+--- a/target/linux/mediatek/filogic/base-files/etc/hotplug.d/ieee80211/11_fix_wifi_mac
++++ b/target/linux/mediatek/filogic/base-files/etc/hotplug.d/ieee80211/11_fix_wifi_mac
+@@ -96,6 +96,7 @@ case "$board" in
+ 	cudy,m3000-v2-yt8821|\
+ 	cudy,m3000-v2-yt8821-ubootmod|\
+ 	cudy,re3000-v1|\
++	cudy,sp30w-v1|\
+ 	cudy,tr3000-256mb-v1|\
+ 	cudy,tr3000-v1|\
+ 	cudy,tr3000-v1-ubootmod|\
+diff --git a/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh b/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
+index 52432df..54294ff 100644
+--- a/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
++++ b/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
+@@ -243,6 +243,7 @@ platform_do_upgrade() {
+ 		nand_do_upgrade "$1"
+ 		;;
+ 	cudy,re3000-v1|\
++	cudy,sp30w-v1|\
+ 	cudy,wr3000-v1|\
+ 	kebidumei,ax3000-u22|\
+ 	totolink,x6000r|\
+diff --git a/target/linux/mediatek/image/filogic.mk b/target/linux/mediatek/image/filogic.mk
+index a1027bf..8a2895b 100644
+--- a/target/linux/mediatek/image/filogic.mk
++++ b/target/linux/mediatek/image/filogic.mk
+@@ -1269,6 +1269,23 @@ define Device/cudy_re3000-v1
+ endef
+ TARGET_DEVICES += cudy_re3000-v1
+ 
++define Device/cudy_sp30w-v1
++  DEVICE_VENDOR := Cudy
++  DEVICE_MODEL := SP30W
++  DEVICE_VARIANT := v1
++  DEVICE_DTS := mt7981b-cudy-sp30w-v1
++  DEVICE_DTS_DIR := ../dts
++  DEVICE_DTS_LOADADDR := 0x47000000
++  IMAGES := sysupgrade.bin
++  IMAGE_SIZE := 15424k
++  SUPPORTED_DEVICES += R137
++  KERNEL_INITRAMFS := kernel-bin | lzma | \
++	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
++  IMAGE/sysupgrade.bin := append-kernel | pad-to 128k | append-rootfs | pad-rootfs | check-size | append-metadata
++  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware
++endef
++TARGET_DEVICES += cudy_sp30w-v1
++
+ define Device/cudy_tr3000-256mb-v1
+   DEVICE_VENDOR := Cudy
+   DEVICE_MODEL := TR3000
+-- 
+2.47.3
+
